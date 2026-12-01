@@ -279,3 +279,171 @@ print("20:", cursor.fetchall())
 
 cursor.close()
 conn.close()
+
+# ==========================================
+# IX. APPENDICES
+# ==========================================
+
+# Appendix B: Advanced Techniques
+# 2. Parameterized Queries to Prevent SQL Injection
+with sqlite3.connect("students.db") as conn_adv:
+    cur_adv = conn_adv.cursor()
+    cur_adv.execute("INSERT INTO students (full_name, course, year_level) VALUES (?, ?, ?)", ("Test Student", "BS ECE", 1))
+    conn_adv.commit()
+
+    # 3. Transaction Management for Data Integrity
+    try:
+        cur_adv.execute("UPDATE students SET course = ? WHERE full_name = ?", ("BS CE", "Test Student"))
+        conn_adv.commit()
+    except Exception:
+        conn_adv.rollback()
+
+    # 4. Using Context Managers for Safer Code
+    cur_adv.execute("SELECT * FROM students")
+    print("Appendix B Context Manager Rows:", len(cur_adv.fetchall()))
+
+    # 5. Efficient Data Retrieval with Fetch Methods
+    cur_adv.execute("SELECT * FROM students")
+    print("Appendix B fetchone:", cur_adv.fetchone())
+    print("Appendix B fetchmany(2):", cur_adv.fetchmany(2))
+
+    # Clean up temporary test row
+    cur_adv.execute("DELETE FROM students WHERE full_name = ?", ("Test Student",))
+    conn_adv.commit()
+
+# Appendix C: Troubleshooting Tips
+# 4. Use Print Statements to Inspect Data and Debug Queries
+with sqlite3.connect("students.db") as conn_dbg:
+    cur_dbg = conn_dbg.cursor()
+    cur_dbg.execute("SELECT * FROM students")
+    headers = [desc[0] for desc in cur_dbg.description]
+    print("Appendix C Columns:", headers)
+
+# Appendix E: Additional Exercises
+# 1. Course Enrollment Tracker (Many-to-Many Relationship)
+with sqlite3.connect("lab11_appendix.db") as conn_ex1:
+    cur1 = conn_ex1.cursor()
+    cur1.execute("CREATE TABLE IF NOT EXISTS ex1_students (id INTEGER PRIMARY KEY AUTOINCREMENT, full_name TEXT NOT NULL)")
+    cur1.execute("CREATE TABLE IF NOT EXISTS ex1_courses (course_id INTEGER PRIMARY KEY AUTOINCREMENT, course_code TEXT UNIQUE NOT NULL, title TEXT NOT NULL)")
+    cur1.execute("CREATE TABLE IF NOT EXISTS enrollments (student_id INTEGER, course_id INTEGER, UNIQUE(student_id, course_id))")
+
+    ex1_students = [
+        ("Anonuevo, Arson Suiven T.",), ("Anna Reyes",), ("Carlos Dela Cruz",), ("Mika Santos",),
+        ("Liam Cruz",), ("Sofia Mendoza",), ("Noah Bautista",), ("Chloe Villanueva",),
+        ("Ethan Ramos",), ("Hannah Aquino",)
+    ]
+    ex1_courses = [
+        ("ECE 301", "Signals and Systems"),
+        ("EE 201", "Circuit Analysis"),
+        ("COE 302", "Microprocessors"),
+        ("CE 202", "Structural Mechanics"),
+        ("MATH 201", "Differential Equations")
+    ]
+    cur1.executemany("INSERT OR IGNORE INTO ex1_students (full_name) VALUES (?)", ex1_students)
+    cur1.executemany("INSERT OR IGNORE INTO ex1_courses (course_code, title) VALUES (?, ?)", ex1_courses)
+
+    enrollments = [
+        (1, 1), (1, 3), (1, 5),
+        (2, 1), (2, 2), (2, 5),
+        (3, 2), (3, 5),
+        (4, 4), (4, 5),
+        (5, 3), (5, 5),
+        (6, 1), (6, 4),
+        (7, 2), (7, 3),
+        (8, 1), (8, 5),
+        (9, 3), (9, 4),
+        (10, 2), (10, 5)
+    ]
+    for s_id, c_id in enrollments:
+        try:
+            cur1.execute("INSERT INTO enrollments (student_id, course_id) VALUES (?, ?)", (s_id, c_id))
+        except sqlite3.IntegrityError:
+            print(f"Warning: Duplicate enrollment for student {s_id} in course {c_id}.")
+    conn_ex1.commit()
+
+    # Duplicate attempt check
+    try:
+        cur1.execute("INSERT INTO enrollments (student_id, course_id) VALUES (?, ?)", (1, 1))
+        conn_ex1.commit()
+    except sqlite3.IntegrityError:
+        print("Warning: Duplicate enrollment attempt blocked for student 1 in course 1.")
+
+    cur1.execute("""
+        SELECT s.full_name, c.course_code, c.title
+        FROM enrollments e
+        JOIN ex1_students s ON e.student_id = s.id
+        JOIN ex1_courses c ON e.course_id = c.course_id
+        WHERE s.id = ?
+    """, (1,))
+    print("Ex 1 Courses for Student 1:", cur1.fetchall())
+
+    cur1.execute("""
+        SELECT s.full_name, c.course_code
+        FROM enrollments e
+        JOIN ex1_students s ON e.student_id = s.id
+        JOIN ex1_courses c ON e.course_id = c.course_id
+        WHERE c.course_code = ?
+    """, ("MATH 201",))
+    print("Ex 1 Students in MATH 201:", cur1.fetchall())
+
+# 2. Attendance Recording System
+with sqlite3.connect("lab11_appendix.db") as conn_ex2:
+    cur2 = conn_ex2.cursor()
+    cur2.execute("""
+        CREATE TABLE IF NOT EXISTS attendance (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            student_id INTEGER NOT NULL,
+            attendance_date TEXT NOT NULL,
+            status TEXT CHECK(status IN ('Present', 'Absent')) NOT NULL
+        )
+    """)
+    attendance_records = [
+        (1, "2026-12-02", "Present"),
+        (2, "2026-12-02", "Present"),
+        (3, "2026-12-02", "Absent")
+    ]
+    cur2.executemany("INSERT INTO attendance (student_id, attendance_date, status) VALUES (?, ?, ?)", attendance_records)
+    conn_ex2.commit()
+
+    cur2.execute("""
+        SELECT student_id, DATE(attendance_date), status
+        FROM attendance
+        WHERE DATE(attendance_date) = DATE(?)
+    """, ("2026-12-02",))
+    print("Ex 2 Attendance on 2026-12-02:", cur2.fetchall())
+
+# 3. Profile Management with Image Upload
+import os
+from werkzeug.utils import secure_filename
+
+os.makedirs("static/uploads", exist_ok=True)
+with sqlite3.connect("lab11_appendix.db") as conn_ex3:
+    cur3 = conn_ex3.cursor()
+    cur3.execute("""
+        CREATE TABLE IF NOT EXISTS user_profiles (
+            user_id INTEGER PRIMARY KEY,
+            display_name TEXT NOT NULL,
+            image_filename TEXT
+        )
+    """)
+    allowed_ext = {".jpg", ".jpeg", ".png"}
+    raw_filename = "profile pic.png"
+    ext = os.path.splitext(raw_filename)[1].lower()
+    if ext in allowed_ext:
+        safe_name = secure_filename(raw_filename)
+        upload_path = os.path.join("static", "uploads", safe_name)
+        with open(upload_path, "wb") as img_file:
+            img_file.write(b"")
+        current_user_id = 1079
+        display_name = "Anonuevo, Arson Suiven T."
+        cur3.execute("""
+            INSERT INTO user_profiles (user_id, display_name, image_filename)
+            VALUES (?, ?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET
+                display_name = excluded.display_name,
+                image_filename = excluded.image_filename
+        """, (current_user_id, display_name, safe_name))
+        conn_ex3.commit()
+        cur3.execute("SELECT display_name, image_filename FROM user_profiles WHERE user_id = ?", (current_user_id,))
+        profile = cur3.fetchone()
+        print("Ex 3 Dashboard:", profile, f'<img src="{{{{ url_for(\'static\', filename=\'uploads/\' + user.image_filename) }}}}">')
